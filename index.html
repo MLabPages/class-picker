@@ -575,7 +575,7 @@
         </select>
       </div>
       <div class="field">
-        <label for="totalStudentsInput">全体人数</label>
+        <label for="totalStudentsInput">全体人数（空欄で抽選人数を自動集計）</label>
         <input id="totalStudentsInput" type="number" min="1" max="600" step="1">
       </div>
       <div class="field">
@@ -845,8 +845,11 @@
     });
     els.drawButton.addEventListener("click", draw);
     els.reconnectButton.addEventListener("click", function () { window.location.reload(); });
-    els.mapButton.addEventListener("click", function () {
+    els.mapButton.addEventListener("click", async function () {
       els.mapPanel.classList.toggle("show");
+      if (els.mapPanel.classList.contains("show") && appState.settings.totalStudents === 0) {
+        try { await renderCounts(); } catch (e) { els.mapNote.textContent = "配置を取得できません。もう一度開いてください。"; }
+      }
       els.mapButton.textContent = els.mapPanel.classList.contains("show") ? "配置図を隠す" : "配置図を表示";
     });
     els.applyRoomButton.addEventListener("click", applyRoomFromInput);
@@ -1079,7 +1082,7 @@
   function normalizeSettings(s) {
     var out = Object.assign({}, DEFAULT_SETTINGS, s || {});
     out.mode = out.mode === "fruit" || out.mode === "plainNumber" ? out.mode : "number";
-    out.totalStudents = clampInt(out.totalStudents, 1, 600, 80);
+    out.totalStudents = out.totalStudents === 0 ? 0 : clampInt(out.totalStudents, 1, 600, 80);
     out.groupSize = clampInt(out.groupSize, 1, 20, 4);
     out.remainderMode = out.remainderMode === "balanced" ? "balanced" : "singleExtra";
     // 折り返し方が未保存の設定では，これまでの並び方（数字のみ：上限まで埋める，列番号版：そろえる）を保つ。
@@ -1186,8 +1189,36 @@
 
   function createGroups() {
     var s = appState.settings;
+    if (s.totalStudents === 0) return automaticGroups(s, {}, false);
     if (s.mode === "fruit") return createFruitGroups(s);
     return createNumberGroups(s);
+  }
+
+  // Keep seat labels stable as students join or an individual draw is cleared.
+  function automaticGroups(s, counts, nextDraw) {
+    function count(group) {
+      var value = counts[group.id];
+      return (s.genderBalance ? value && value.total : value) || 0;
+    }
+    var layout = Object.assign({}, s, { totalStudents: 600, remainderMode: "balanced" });
+    var groups = s.mode === "fruit" ? createFruitGroups(layout) : createNumberGroups(layout);
+    var total = groups.reduce(function (sum, group) { return sum + count(group); }, 0);
+    if (nextDraw && total >= 600) return [];
+    if (s.mode === "fruit") {
+      groups.forEach(function (group) { group.capacity = Math.max(1, Math.ceil((total + Number(nextDraw)) / groups.length)); });
+      return groups;
+    }
+    var occupied = groups.filter(function (group) { return count(group) > 0; });
+    occupied.forEach(function (group) { group.capacity = Math.max(s.groupSize, count(group)); });
+    if (!nextDraw || occupied.some(function (group) { return count(group) < group.capacity; })) return occupied;
+    var empty = groups.find(function (group) { return count(group) === 0; });
+    if (empty) {
+      empty.capacity = s.groupSize;
+      return [empty];
+    }
+    // All configured seats are in use. Add the next student to a least-filled group.
+    occupied.forEach(function (group) { group.capacity = count(group) + 1; });
+    return occupied;
   }
 
   function createNumberGroups(s) {
@@ -1403,7 +1434,7 @@
     els.roomInput.value = ROOM_ID;
     els.roomHelp.textContent = "現在の参加コード：「" + ROOM_ID + "」。教員から別のコードを案内された場合だけ入力し直してください。URL末尾に ?room=" + encodeURIComponent(ROOM_ID) + " を付けても同じクラスで開けます。";
     updateShareUrlText();
-    els.planPill.textContent = numberMode
+    els.planPill.textContent = s.totalStudents === 0 ? "全体人数は抽選人数で自動集計" : numberMode
       ? s.totalStudents + "人・基準" + s.groupSize + "人組・" + s.columnCount + "列・" + groupCount + "組" + limitText
       : s.totalStudents + "人・果物" + groupCount + "種類";
     if (appState.firebaseReady) {
@@ -1425,7 +1456,9 @@
         ? "抽選は1回だけ行えます。同じ番号の人どうしで集まってください。"
         : "抽選は1回だけ行えます。同じ果物の人どうしで集まってください。");
 
-    if (numberMode) {
+    if (s.totalStudents === 0) {
+      els.mapNote.textContent = numberMode ? "抽選した人がいる組を表示します。基準人数に達すると次の組を使います。" : "同じ果物の人どうしで集まってください。";
+    } else if (numberMode) {
       var fillText = s.columnFillMode === "fill"
         ? "各列を上限まで埋めてから次の列へ進みます。"
         : "各列の組数ができるだけそろうように配置します。";
@@ -1494,7 +1527,7 @@
   function renderAdminForm() {
     var s = appState.settings;
     els.modeSelect.value = s.mode;
-    els.totalStudentsInput.value = s.totalStudents;
+    els.totalStudentsInput.value = s.totalStudents || "";
     els.groupSizeInput.value = s.groupSize;
     els.remainderModeSelect.value = s.remainderMode;
     els.columnFillModeSelect.value = s.columnFillMode;
@@ -1514,6 +1547,13 @@
       els.rowLimitHint.textContent = "果物版では使いません。";
       els.remainderPreview.textContent = "果物版では使いません。";
       els.columnFillPreview.textContent = "果物版では使いません。";
+      return;
+    }
+    if (s.totalStudents === 0) {
+      els.rowLimitHint.textContent = "配置枠が埋まった後は，人数の少ない組に追加します。";
+      els.rowLimitInput.placeholder = s.mode === "plainNumber" ? "空欄なら10" : "空欄なら自動";
+      els.remainderPreview.textContent = "自動集計では基準人数に達すると次の組を使います。";
+      els.columnFillPreview.textContent = "実際の配置は抽選後に配置図で確認できます。";
       return;
     }
     var extraPlan = planNumberLayout(Object.assign({}, s, { remainderMode: "singleExtra" }));
@@ -1573,7 +1613,7 @@
   function readAdminFormSettings() {
     var next = Object.assign({}, appState.settings);
     next.mode = els.modeSelect.value;
-    next.totalStudents = clampInt(els.totalStudentsInput.value, 1, 600, 80);
+    next.totalStudents = els.totalStudentsInput.value === "" ? 0 : clampInt(els.totalStudentsInput.value, 1, 600, 80);
     next.groupSize = clampInt(els.groupSizeInput.value, 1, 20, 4);
     next.remainderMode = els.remainderModeSelect.value;
     next.columnFillMode = els.columnFillModeSelect.value;
@@ -1636,6 +1676,11 @@
     if (!result) {
       showInitialResult();
       return;
+    }
+    if (appState.settings.totalStudents === 0 && !appState.groups.some(function (g) { return g.id === result.id; })) {
+      appState.groups.push(result);
+      renderBadges();
+      renderMap();
     }
     if (result.type === "fruit") {
       els.resultSymbol.className = "resultSymbol fruit";
@@ -1717,7 +1762,7 @@
         saveLocalResult(result);
         showResult(result);
       } else {
-        var localResult = Object.assign({}, pickRandom(appState.groups));
+        var localResult = Object.assign({}, pickRandom(appState.settings.totalStudents === 0 ? automaticGroups(appState.settings, {}, true) : appState.groups));
         if (selectedGender) localResult.assignedGender = selectedGender;
         saveLocalResult(localResult);
         showResult(localResult);
@@ -1983,6 +2028,7 @@
       els.countsGrid.innerHTML = "";
       return;
     }
+    var room = ROOM_ID, session = appState.settings.sessionId;
     var counts = {};
     if (appState.firebaseReady) {
       var f = appState.firebaseFns;
@@ -1999,6 +2045,12 @@
           counts[safeKey(saved.id)] = 1;
         }
       }
+    }
+    if (room !== ROOM_ID || session !== appState.settings.sessionId) return;
+    if (appState.settings.totalStudents === 0) {
+      appState.groups = automaticGroups(appState.settings, counts, false);
+      renderBadges();
+      renderMap();
     }
     var drawnTotal = 0;
     var maleTotal = 0;
@@ -2023,7 +2075,7 @@
 
     // 全体で何人が抽選したかと，まだ抽選していない人数を示す。
     var classSize = appState.settings.totalStudents;
-    var summary = "抽選済み " + drawnTotal + "人／全体 " + classSize + "人（まだの人 " + Math.max(0, classSize - drawnTotal) + "人）";
+    var summary = classSize === 0 ? "全体人数 " + drawnTotal + "人（抽選済み）" : "抽選済み " + drawnTotal + "人／全体 " + classSize + "人（まだの人 " + Math.max(0, classSize - drawnTotal) + "人）";
     if (appState.settings.genderBalance) summary += "　男性 " + maleTotal + "人・女性 " + femaleTotal + "人";
     var updatedAt = new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     var sub = appState.firebaseReady

@@ -1,6 +1,6 @@
 import { FirebaseStore } from "./firebase.mjs";
 import { issueSession, randomCode, teacherId, verifySession } from "./crypto.mjs";
-import { cleanSettings, groupsFor, todayKey } from "./layout.mjs";
+import { automaticGroups, cleanSettings, groupsFor, todayKey } from "./layout.mjs";
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -25,12 +25,14 @@ function layoutChanged(a, b) {
 function validateSettings(input) {
   exactKeys(input, ["mode", "totalStudents", "groupSize", "remainderMode", "columnFillMode", "columnCount", "rowLimitPerColumn", "columnRowLimits", "autoDailyReset", "genderBalance"]);
   requireCondition(["number", "plainNumber", "fruit"].includes(input.mode) && ["balanced", "singleExtra"].includes(input.remainderMode) && ["fill", "even"].includes(input.columnFillMode), 400, "表示設定が正しくありません。");
-  for (const [key, min, max] of [["totalStudents", 1, 600], ["groupSize", 1, 20], ["columnCount", 1, 12], ["rowLimitPerColumn", 0, 30]]) requireCondition(Number.isInteger(input[key]) && input[key] >= min && input[key] <= max, 400, "人数・列数が範囲外です。");
+  for (const [key, min, max] of [["totalStudents", 0, 600], ["groupSize", 1, 20], ["columnCount", 1, 12], ["rowLimitPerColumn", 0, 30]]) requireCondition(Number.isInteger(input[key]) && input[key] >= min && input[key] <= max, 400, "人数・列数が範囲外です。");
   requireCondition(typeof input.columnRowLimits === "string" && input.columnRowLimits.length <= 256 && typeof input.autoDailyReset === "boolean" && typeof input.genderBalance === "boolean", 400, "表示設定が正しくありません。");
   return cleanSettings(input);
 }
 function chooseResult(room, gender) {
-  const s = cleanSettings(room.settings), groups = groupsFor(s);
+  const s = cleanSettings(room.settings);
+  const counts = s.genderBalance ? room.groupStats : room.groupCounts;
+  const groups = s.totalStudents === 0 ? automaticGroups(s, counts || {}, true) : groupsFor(s);
   const balanced = s.genderBalance;
   requireCondition(!balanced || ["male", "female"].includes(gender), 400, "抽選前に性別を選択してください。");
   function candidates(relaxed) {

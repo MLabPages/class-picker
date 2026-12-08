@@ -30,7 +30,7 @@ export function todayKey(now = Date.now()) { return new Date(now + 9 * 3600000).
   function normalizeSettings(s) {
     var out = Object.assign({}, DEFAULT_SETTINGS, s || {});
     out.mode = out.mode === "fruit" || out.mode === "plainNumber" ? out.mode : "number";
-    out.totalStudents = clampInt(out.totalStudents, 1, 600, 80);
+    out.totalStudents = out.totalStudents === 0 ? 0 : clampInt(out.totalStudents, 1, 600, 80);
     out.groupSize = clampInt(out.groupSize, 1, 20, 4);
     out.remainderMode = out.remainderMode === "balanced" ? "balanced" : "singleExtra";
     // 折り返し方が未保存の設定では，これまでの並び方（数字のみ：上限まで埋める，列番号版：そろえる）を保つ。
@@ -59,6 +59,33 @@ export function todayKey(now = Date.now()) { return new Date(now + 9 * 3600000).
     var n = parseInt(value, 10);
     if (!Number.isFinite(n)) return 0;
     return Math.max(min, Math.min(max, n));
+  }
+
+  // Keep seat labels stable as students join or an individual draw is cleared.
+  function automaticGroups(s, counts, nextDraw) {
+    function count(group) {
+      var value = counts[group.id];
+      return (s.genderBalance ? value && value.total : value) || 0;
+    }
+    var layout = Object.assign({}, s, { totalStudents: 600, remainderMode: "balanced" });
+    var groups = s.mode === "fruit" ? createFruitGroups(layout) : createNumberGroups(layout);
+    var total = groups.reduce(function (sum, group) { return sum + count(group); }, 0);
+    if (nextDraw && total >= 600) return [];
+    if (s.mode === "fruit") {
+      groups.forEach(function (group) { group.capacity = Math.max(1, Math.ceil((total + Number(nextDraw)) / groups.length)); });
+      return groups;
+    }
+    var occupied = groups.filter(function (group) { return count(group) > 0; });
+    occupied.forEach(function (group) { group.capacity = Math.max(s.groupSize, count(group)); });
+    if (!nextDraw || occupied.some(function (group) { return count(group) < group.capacity; })) return occupied;
+    var empty = groups.find(function (group) { return count(group) === 0; });
+    if (empty) {
+      empty.capacity = s.groupSize;
+      return [empty];
+    }
+    // All configured seats are in use. Add the next student to a least-filled group.
+    occupied.forEach(function (group) { group.capacity = count(group) + 1; });
+    return occupied;
   }
 
   function createNumberGroups(s) {
@@ -239,7 +266,7 @@ export function todayKey(now = Date.now()) { return new Date(now + 9 * 3600000).
   }
 
 
-export { normalizeSettings, createNumberGroups, createFruitGroups };
+export { automaticGroups, normalizeSettings, createNumberGroups, createFruitGroups };
 export function groupsFor(settings) { return settings.mode === "fruit" ? createFruitGroups(settings) : createNumberGroups(settings); }
 export function cleanSettings(value) {
  const s = normalizeSettings(value);

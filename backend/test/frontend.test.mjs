@@ -32,7 +32,7 @@ function app(store,{local=false,partial=false}={}) {
   context.window.prompt=()=>{};
   let source=html.match(/<script>([\s\S]*?)<\/script>/)[1].replace('var API_BASE = "";','var API_BASE = "https://api.example";');
   if(local||partial)source=source.replace(/var FIREBASE_CONFIG = \{[\s\S]*?\n  \};/,partial?'var FIREBASE_CONFIG = {databaseURL:"partial-test"};':'var FIREBASE_CONFIG = {};');
-  source=source.replace('  init();',`  globalThis.qa={ init, draw, renderAll, restoreState, loadSettingsFromFirebase, switchRoom, copyRoomShareUrl, saveSettingsFromAdmin, resetThisDeviceFromAdmin, resetAllFromAdmin, runAdminAction, getFirebaseAssignment, get settings(){return appState.settings;}, get session(){return teacherSession;}, configure(f){appState.firebaseFns=f;appState.firebaseReady=true;appState.db={};} };`);
+  source=source.replace('  init();',`  globalThis.qa={ init, draw, renderCounts, renderAll, restoreState, loadSettingsFromFirebase, switchRoom, copyRoomShareUrl, saveSettingsFromAdmin, resetThisDeviceFromAdmin, resetAllFromAdmin, runAdminAction, getFirebaseAssignment, get settings(){return appState.settings;}, get session(){return teacherSession;}, configure(f){appState.firebaseFns=f;appState.firebaseReady=true;appState.db={};} };`);
   vm.createContext(context);vm.runInContext(source,context);
   const fns={ref:(db,path)=>({path}),get:async ref=>{const value=await store.get(ref.path);return {exists:()=>value!==null,val:()=>value};}};
   return {ctx:context,qa:context.qa,elements,localStorage,alerts,requests,fns,fail:value=>{failing=value;},call:async(p,b,t)=>{const r=await fetcher("https://api.example"+p,{method:"POST",headers:{"Content-Type":"application/json",...(t?{Authorization:"Bearer "+t}:{})},body:JSON.stringify(b)});return r.json();}};
@@ -85,4 +85,25 @@ test("a delayed result from the previous room cannot overwrite the next room",as
   const delayed=a.qa.restoreState();await a.qa.switchRoom("7015");const newer=a.localStorage.getItem("group_picker_result_v1");
   complete(await originalGet({path:"rooms/1037/assignments/qa-device"}));await delayed;
   assert.equal(a.localStorage.getItem("group_picker_result_v1"),newer);
+});
+
+test("blank total counts successful draws, repeats and device resets", async () => {
+  const a = await prepared();
+  a.elements.adminCode.value = a.teacher.code;
+  a.elements.totalStudentsInput.value = "";
+  await a.qa.saveSettingsFromAdmin();
+  assert.equal(a.qa.settings.totalStudents, 0);
+  assert.equal(a.elements.totalStudentsInput.value, "");
+  const roomId = "1037", sessionId = a.qa.settings.sessionId;
+  const draw = deviceId => a.call("/api/draw", { roomId, sessionId, deviceId, gender: "" });
+  await a.qa.renderCounts();
+  assert.match(a.elements.countsSummary.innerHTML, /全体人数 0人/);
+  for (let i = 0; i < 81; i++) assert.ok((await draw("student-" + i)).result);
+  await draw("student-0");
+  await a.qa.renderCounts();
+  assert.match(a.elements.countsSummary.innerHTML, /全体人数 81人/);
+  assert.equal(Object.keys(await a.store.get("rooms/1037/groupCounts")).length, 20);
+  await a.call("/api/rooms/reset-device", { roomId, deviceId: "student-0" }, a.teacher.token);
+  await a.qa.renderCounts();
+  assert.match(a.elements.countsSummary.innerHTML, /全体人数 80人/);
 });
