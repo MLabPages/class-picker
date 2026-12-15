@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>グループ抽選（番号・数字のみ・配置図・男女均等対応版）</title>
+<meta name="theme-color" content="#2563eb">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <style>
   :root {
     --bg: #f6f8fb;
@@ -544,6 +547,8 @@
   <div class="meta" id="metaText">
     左上を5回タップすると，教員用管理画面が開きます。
   </div>
+
+  <div class="actions"><button id="addHome" class="secondary smallBtn" type="button">ホーム画面に追加</button></div>
 
   <div class="badges" id="list"></div>
 
@@ -2425,6 +2430,45 @@
       .replace(/\"/g, "&quot;")
       .replace(/'/g, "&#39;");
   }
+})();
+</script>
+<script>
+(() => {
+  const button = document.getElementById("addHome");
+  if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
+    button.remove();
+    return;
+  }
+  let pending;
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    pending = event;
+  });
+  window.addEventListener("appinstalled", () => button.remove());
+  button.addEventListener("click", async () => {
+    if (pending) {
+      const request = pending;
+      pending = null;
+      try {
+        await request.prompt();
+        return;
+      } catch {
+        // A browser can withdraw its install prompt.
+      }
+    }
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const guide = apple
+      ? "Safariの共有メニューで「ホーム画面に追加」を選び、「追加」をタップしてください。"
+      : "ブラウザのメニューから「ホーム画面に追加」または「アプリをインストール」を選んでください。";
+    if (location.search || location.hash) {
+      if (confirm("設定付きURLを保存しないよう、通常のトップページを別のタブで開きます。そこで" + guide)) {
+        window.open("./", "_blank", "noopener,noreferrer");
+      }
+    } else {
+      alert(guide);
+    }
+  });
 })();
 </script>
 </body>
