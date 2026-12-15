@@ -848,7 +848,7 @@
       els.newTeacherCode.classList.add("hidden");
       updateTeacherStatus();
     });
-    els.drawButton.addEventListener("click", draw);
+    els.drawButton.addEventListener("click", function () { draw(); });
     els.reconnectButton.addEventListener("click", function () { window.location.reload(); });
     els.mapButton.addEventListener("click", async function () {
       els.mapPanel.classList.toggle("show");
@@ -1730,7 +1730,7 @@
     else showInitialResult();
   }
 
-  async function draw() {
+  async function draw(chosenGender) {
     if (appState.roomMissing) return;
     var drawRoom = ROOM_ID;
     if (firebaseConnectionRequired()) {
@@ -1740,7 +1740,7 @@
     if (!appState.firebaseReady && localStorage.getItem(LOCK_KEY) === "1") return;
     var selectedGender = "";
     if (appState.settings.genderBalance) {
-      selectedGender = getSelectedGender();
+      selectedGender = normalizeGender(chosenGender);
       if (!selectedGender) {
         showGenderPanel();
         return;
@@ -1801,14 +1801,12 @@
   }
 
   function chooseGenderAndDraw(gender) {
-    localStorage.setItem(GENDER_KEY_PREFIX + ROOM_ID, gender);
     hideGenderPanel();
-    draw();
+    draw(gender);
   }
 
-  function getSelectedGender() {
-    var g = localStorage.getItem(GENDER_KEY_PREFIX + ROOM_ID) || "";
-    return (g === "male" || g === "female") ? g : "";
+  function normalizeGender(gender) {
+    return (gender === "male" || gender === "female") ? gender : "";
   }
 
   function genderLabel(gender) {
@@ -1849,12 +1847,15 @@
     localStorage.setItem(LOCK_KEY, "1");
     localStorage.setItem(RESULT_KEY, JSON.stringify(result));
     localStorage.setItem(LOCK_DATE_KEY, todayKey());
+    localStorage.removeItem(GENDER_KEY_PREFIX + ROOM_ID);
   }
 
   function clearLocalDrawState() {
     localStorage.removeItem(LOCK_KEY);
     localStorage.removeItem(RESULT_KEY);
     localStorage.removeItem(LOCK_DATE_KEY);
+    localStorage.removeItem(GENDER_KEY_PREFIX + ROOM_ID);
+    if (els.genderPanel) hideGenderPanel();
   }
 
   function updateTeacherStatus() {
