@@ -4,6 +4,9 @@
   "main": "src/worker.mjs",
   "compatibility_date": "2026-10-07",
   "workers_dev": true,
+  "routes": [
+    { "pattern": "class-picker-api.mlabcraft.com", "custom_domain": true }
+  ],
   "vars": {
     "ALLOWED_ORIGIN": "https://mlabpages.github.io",
     "FIREBASE_DATABASE_URL": "https://class-group-picker-default-rtdb.asia-southeast1.firebasedatabase.app",
